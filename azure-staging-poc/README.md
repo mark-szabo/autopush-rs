@@ -33,25 +33,41 @@ app server ─HTTPS POST (RFC8030/VAPID)─▶ dev tunnel :8082 ──▶ autoen
 - **redis** — shared datastore. Both services use `DB_DSN=redis://redis`.
 - Both services share one **CRYPTO_KEY** (Fernet) used to encrypt endpoint URLs.
 
-## Run order
+## Quick start (one command)
+
+On a fresh VM, run the orchestrator — it runs every step below in the right
+order and ends with a verified, public push endpoint:
 
 ```bash
-./00-prereqs.sh        # docker, devtunnel, git, python venv  (idempotent)
-./01-login.sh          # INTERACTIVE — you run this: devtunnel user login
-./02-tunnels.sh        # create the anonymous tunnel + ports, capture hostnames
-./03-config.sh         # generate CRYPTO_KEY/AUTH_KEY, write .env (uses tunnel host)
-./04-up.sh             # docker compose up --build, wait for health
-./05-host-tunnels.sh --bg   # start hosting the tunnel (public URLs go live)
-./02-tunnels.sh && ./03-config.sh && ./04-up.sh   # re-run to pick up tunnel URLs*
-./06-verify.sh         # heartbeat + full push round-trip (local + public)
+./run-all.sh
 ```
 
-\*Dev tunnels only assign the public per-port hostnames once the tunnel has been
-hosted at least once. So the first pass through `02/03` wires **localhost** (good
-for local verification); after `05-host-tunnels.sh` is running, re-run
-`02 → 03 → 04` so the endpoint URLs autoconnect hands out use the public tunnel
-hostname. `06-verify.sh` checks both the local round-trip and, when `.tunnels.env`
-exists, the public one (asserting the endpoint URL uses the tunnel host).
+It pauses once for the interactive `devtunnel` login, and **builds the images
+exactly once** (it hosts the tunnel and captures the public hostname *before*
+bringing the stack up, so there's no localhost-then-rebuild pass). It's
+re-runnable: the tunnel is reused, keys are preserved, the build is cached.
+
+> If `00-prereqs.sh` just installed Docker for the first time, your shell won't
+> have docker-group access yet — the script tells you to `newgrp docker` (or log
+> out/in) and re-run. That's the only case where you run it twice.
+
+## Run order (what `run-all.sh` does, step by step)
+
+```bash
+./00-prereqs.sh             # docker, devtunnel, python venv  (idempotent)
+./01-login.sh               # INTERACTIVE: devtunnel user login
+./02-tunnels.sh --create-only   # create anonymous tunnel + forward 8080/8082
+./05-host-tunnels.sh --bg   # host the tunnel (assigns the public URLs)
+./02-tunnels.sh             # capture the public hostnames -> .tunnels.env
+./03-config.sh              # generate CRYPTO_KEY/AUTH_KEY, write .env (public host)
+./04-up.sh                  # build images ONCE + bring up the stack, wait for health
+./06-verify.sh              # heartbeats + full push round-trip (local + public)
+```
+
+The host-then-capture ordering matters: dev tunnels only assign the public
+per-port hostnames once the tunnel has been hosted. Capturing them before
+`03/04` means the stack starts already wired with the public endpoint, so it's
+built and started a single time.
 
 Teardown: `./99-teardown.sh` (add `--tunnel` to also delete the dev tunnel).
 

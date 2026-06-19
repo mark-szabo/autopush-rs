@@ -11,10 +11,18 @@
 # which fully covers the plan's "stable public hostname with TLS + WebSocket"
 # goal with a single host process and a single anonymous grant.
 # Idempotent: re-running reuses the existing tunnel.
+#
+# Usage: 02-tunnels.sh [--create-only]
+#   (default)       create tunnel/ports AND capture hostnames (needs the tunnel
+#                   to already be hosted once — see 05-host-tunnels.sh).
+#   --create-only   just create the tunnel + ports + anonymous access, then stop.
+#                   Used by run-all.sh before hosting; capture happens on a later
+#                   call once the host log exists.
 set -euo pipefail
 export PATH="$HOME/bin:$HOME/.local/bin:$PATH"   # devtunnel installs to ~/bin
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TUNNEL_ID="${TUNNEL_ID:-autopush-poc}"
+CREATE_ONLY=0; [ "${1:-}" = "--create-only" ] && CREATE_ONLY=1
 
 command -v devtunnel >/dev/null 2>&1 || { echo "devtunnel not installed — run ./00-prereqs.sh"; exit 1; }
 devtunnel user show >/dev/null 2>&1 || { echo "not logged in — run ./01-login.sh"; exit 1; }
@@ -30,6 +38,11 @@ for p in 8080 8082; do
   devtunnel port create "$TUNNEL_ID" -p "$p" --protocol http 2>/dev/null \
     && echo "  added port $p" || echo "  port $p already present"
 done
+
+if [ "$CREATE_ONLY" = "1" ]; then
+  echo "tunnel + ports ready (--create-only); host it then re-run to capture URLs."
+  exit 0
+fi
 
 # The per-port public URLs (https://<id>-<port>.<cluster>.devtunnels.ms) are only
 # assigned once the tunnel is hosted, and they use a generated prefix rather than
