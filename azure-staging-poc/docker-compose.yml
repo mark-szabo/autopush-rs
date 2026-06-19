@@ -1,0 +1,64 @@
+# autopush-rs staging POC — Redis backend, all config via .env
+#
+# Two stateless services share one Redis datastore and one CRYPTO_KEY:
+#   autoconnect  — browser-facing WebSocket node (clients connect here, :8080)
+#   autoendpoint — HTTP API app servers POST push messages to (:8082)
+# Images are built from source from the repo root (this folder lives inside the
+# autopush-rs checkout) with the `redis` cargo feature; default Bigtable support
+# is turned off to keep builds small.
+#
+# See README.md for run order.
+
+services:
+  redis:
+    image: redis:7
+    container_name: autopush-redis
+    command: redis-server
+    restart: unless-stopped
+
+  autoconnect:
+    container_name: autopush-autoconnect
+    build:
+      context: ..
+      args:
+        BUILD_ARGS: "--no-default-features --features redis"
+        CRATE: autoconnect
+        BINARY: autoconnect
+    environment:
+      - "AUTOCONNECT__DB_DSN=${DB_DSN}"
+      - "AUTOCONNECT__CRYPTO_KEY=${CRYPTO_KEY}"
+      # ENDPOINT_* describe the PUBLIC autoendpoint URL that autoconnect hands
+      # back to subscribing clients, so it must be externally reachable.
+      - "AUTOCONNECT__ENDPOINT_SCHEME=${ENDPOINT_SCHEME}"
+      - "AUTOCONNECT__ENDPOINT_HOSTNAME=${ENDPOINT_HOSTNAME}"
+      - "AUTOCONNECT__ENDPOINT_PORT=${ENDPOINT_PORT}"
+      # Internal docker-network name autoendpoint uses to route messages back
+      # to this node's router port (8081, container-to-container only).
+      - "AUTOCONNECT__ROUTER_HOSTNAME=autoconnect"
+    ports:
+      - "${AUTOCONNECT_PORT}:8080"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  autoendpoint:
+    container_name: autopush-autoend
+    build:
+      context: ..
+      args:
+        BUILD_ARGS: "--no-default-features --features redis"
+        CRATE: autoendpoint
+        BINARY: autoendpoint
+    environment:
+      - "AUTOEND__DB_DSN=${DB_DSN}"
+      - "AUTOEND__CRYPTO_KEYS=${CRYPTO_KEY}"
+      - "AUTOEND__AUTH_KEYS=${AUTH_KEY}"
+      - "AUTOEND__HOST=0.0.0.0"
+      - "AUTOEND__PORT=8082"
+      - "AUTOEND__ENDPOINT_URL=${ENDPOINT_URL}"
+    ports:
+      - "${AUTOEND_PORT}:8082"
+    depends_on:
+      - redis
+      - autoconnect
+    restart: unless-stopped

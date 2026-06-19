@@ -1,0 +1,5 @@
+# Runtime-generated — never commit (secrets, ephemeral state, logs, venv)
+.env
+.tunnels.env
+*.log
+.venv/
